@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<!-- 版本 v21 - 肉块图闪现持续时间 2s → 1s（冻结 + 30Hz 鸣叫同步缩短） -->
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>后退即前进</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-user-select: none; user-select: none;
+    background: #fff;
+  }
+
+  /* ============ Desktop ============ */
+  #desktop {
+    position: fixed; inset: 0;
+    background: #F4F4F2;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  /* 桌面上的浅色背景块，仅做轻微视觉引导 */
+  #desktop::before, #desktop::after {
+    content: ""; position: absolute;
+    width: 220px; height: 220px;
+    opacity: 0.18;
+    filter: blur(40px);
+  }
+  #desktop::before { background: #E63329; left: 12%; top: 18%; }
+  #desktop::after  { background: #2A5BB0; right: 10%; bottom: 12%; }
+
+  #thumbnail {
+    width: 280px; height: 210px;
+    background: #fff;
+    border-radius: 6px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.10), 0 18px 50px rgba(0,0,0,0.10);
+    position: relative; overflow: hidden;
+    cursor: pointer;
+    transition: transform .2s, box-shadow .2s;
+    animation: thumbBreathe 2.4s ease-in-out infinite;
+  }
+  @keyframes thumbBreathe {
+    0%, 100% { box-shadow: 0 2px 6px rgba(0,0,0,0.10), 0 18px 50px rgba(0,0,0,0.10); }
+    50%      { box-shadow: 0 2px 6px rgba(0,0,0,0.10), 0 22px 70px rgba(230,51,41,0.25); }
+  }
+  #thumbnail:hover  { transform: scale(1.04); animation: none; }
+  #thumbnail:active { transform: scale(0.97); }
+
+  /* 缩略图右下角的小箭头提示，告诉用户可点 */
+  #thumbnail::after {
+    content: "↗";
+    position: absolute;
+    right: 10px; bottom: 6px;
+    font-size: 16px; line-height: 1;
+    color: rgba(0,0,0,0.35);
+    font-weight: bold;
+    transition: color .2s, transform .2s;
+  }
+  #thumbnail:hover::after { color: #E63329; transform: translate(2px, -2px); }
+
+  .tb { position: absolute; }
+  .tb-r { left: 0; top: 0; width: 44%; height: 100%; background: #E63329; }
+  .tb-b { right: 0; top: 0; width: 30%; height: 58%; background: #2A5BB0; }
+  .tb-p { left: 24%; bottom: 0; width: 76%; height: 50%; background: #F0A8B0; }
+
+  /* ============ Image Window ============ */
+  #image-window {
+    position: fixed; inset: 0;
+    background: #fff;
+    display: none;
+    flex-direction: column;
+  }
+  #image-window.open {
+    display: flex;
+    animation: winIn .25s ease-out;
+  }
+  @keyframes winIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  #titlebar {
+    height: 38px;
+    background: #fff;
+    border-bottom: 1px solid #EEE;
+    display: flex; align-items: center; justify-content: flex-end;
+    padding: 0 14px;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .tbtn {
+    width: 24px; height: 24px;
+    border: 1px solid #DDD;
+    border-radius: 50%;
+    background: #fff;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; line-height: 1;
+    color: #666;
+    padding: 0;
+    font-family: inherit;
+    transition: all .15s;
+  }
+  .tbtn:hover { background: #F5F5F5; color: #111; border-color: #BBB; }
+  .tbtn:active { transform: scale(0.92); }
+
+  #canvas-area {
+    flex: 1;
+    position: relative;
+    background: #fff;
+    overflow: hidden;
+    transform-origin: center center;
+    transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+    cursor: url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI2MCIgaGVpZ2h0PSI2MCIgdmlld0JveD0iMCAwIDYwIDYwIj48Y2lyY2xlIGN4PSIzMCIgY3k9IjMwIiByPSIyNiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzMzIiBzdHJva2Utd2lkdGg9IjIiIG9wYWNpdHk9IjAuNjUiLz48L3N2Zz4=") 30 30, crosshair;
+  }
+
+  .block {
+    position: absolute;
+    transform-origin: center;
+    transition: filter 0.15s, transform 0.4s;
+  }
+
+  .block.red {
+    left: 6%; top: 8%;
+    width: 32%; height: 65%;
+    background: #E63329;
+    clip-path: polygon(2% 0, 100% 3%, 95% 100%, 0 97%);
+  }
+  .block.blue {
+    right: 6%; top: 12%;
+    width: 22%; height: 52%;
+    background: #2A5BB0;
+    clip-path: polygon(4% 0, 100% 0, 100% 100%, 0 95%);
+  }
+  .block.pink {
+    left: 16%; bottom: 6%;
+    width: 58%; height: 32%;
+    background: #F0A8B0;
+    clip-path: polygon(1% 4%, 100% 0, 99% 100%, 3% 93%);
+  }
+
+  #erase-canvas {
+    position: absolute; inset: 0;
+    pointer-events: none;
+  }
+  /* 闪现：多实例随机形状（与 addOverlay 形状库一致） */
+  .flash-shape {
+    position: absolute;
+    pointer-events: none;
+    opacity: 0;
+    z-index: 50;
+    object-fit: cover;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.32), 0 0 0 1px rgba(255,255,255,0.08);
+    /* filter 由 JS 注入（带随机 brightness）；此处留基础对比+饱和 */
+    filter: contrast(1.3) saturate(1.25);
+    image-rendering: -webkit-optimize-contrast;
+    transition: opacity 0.32s ease-out, transform 0.32s ease-out;
+    transform-origin: center;
+    will-change: opacity, transform;
+    background: transparent;
+  }
+  #emoji-layer {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .float-emoji {
+    position: absolute;
+    font-size: 90px;
+    pointer-events: none;
+    animation: emojiPop 1.4s cubic-bezier(.2,1.4,.4,1) forwards;
+    filter: drop-shadow(0 4px 10px rgba(0,0,0,.12));
+  }
+  .overlay.removing {
+    animation: overlayOut 0.22s ease-in forwards;
+  }
+  @keyframes overlayOut {
+    to { opacity: 0; transform: var(--rot) scale(0.6); }
+  }
+  @keyframes emojiPop {
+    0%   { transform: scale(0.1) rotate(-180deg); opacity: 0; }
+    30%  { transform: scale(1.3) rotate(0deg); opacity: 1; }
+    70%  { transform: scale(1) rotate(8deg); opacity: 1; }
+    100% { transform: scale(2.2) rotate(45deg); opacity: 0; }
+  }
+
+  /* ============ Swap role styles ============ */
+  #titlebar input, #floating-layer input {
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid #CCC;
+    border-radius: 3px;
+    font-size: 12px;
+    background: #fff;
+    color: #333;
+    font-family: inherit;
+    outline: none;
+  }
+  #titlebar input:focus, #floating-layer input:focus {
+    border-color: #2A5BB0;
+  }
+  #titlebar a, #floating-layer a {
+    color: #2A5BB0;
+    text-decoration: underline;
+    font-size: 13px;
+    padding: 4px 8px;
+    cursor: pointer;
+  }
+  #floating-layer {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 2000;
+  }
+  #floating-layer .tbtn { pointer-events: auto; }
+
+  /* ============ Gift burst (right-click) ============ */
+  #gift-layer {
+    position: fixed; inset: 0;
+    pointer-events: none;
+    z-index: 3000;
+    overflow: hidden;
+  }
+  .gift {
+    position: absolute;
+    pointer-events: none;
+    will-change: transform, opacity;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.18));
+    user-select: none;
+  }
+  /* ============ Sticker storm (30% on right-click) ============ */
+  .sticker {
+    position: absolute;
+    pointer-events: none;
+    will-change: transform, opacity;
+    user-select: none;
+    border-radius: 4px;
+    filter: drop-shadow(0 4px 10px rgba(0,0,0,0.35));
+    object-fit: cover;
+  }
+</style>
+</head>
+<body>
+  <div id="desktop">
+    <div id="thumbnail" title="">
+      <div class="tb tb-r"></div>
+      <div class="tb tb-b"></div>
+      <div class="tb tb-p"></div>
+    </div>
+  </div>
+
+  <div id="image-window">
+    <div id="titlebar">
+      <button class="tbtn" id="back-btn" aria-label="back">←</button>
+      <button class="tbtn" id="fwd-btn" aria-label="forward">→</button>
+      <button class="tbtn" id="zoom-in-btn" aria-label="zoom in">+</button>
+      <button class="tbtn" id="zoom-out-btn" aria-label="zoom out">−</button>
+      <button class="tbtn" id="close-btn" aria-label="close">×</button>
+    </div>
+    <div id="canvas-area">
+      <div class="block red" id="block-red"></div>
+      <div class="block blue" id="block-blue"></div>
+      <div class="block pink" id="block-pink"></div>
+      <canvas id="erase-canvas"></canvas>
+      <div id="emoji-layer"></div>
+    </div>
+  </div>
+
+  <div id="floating-layer"></div>
+  <div id="gift-layer"></div>
+
+<script>
+(function() {
+  'use strict';
+
+  // ============ State ============
+  const state = {
+    phase: 'DESKTOP',     // DESKTOP | OPEN | DANMAKU
+    distortLevel: 0,      // 0..1
+    overlayCount: 0,
+    isErasing: false
+  };
+
+  // ============ DOM ============
+  const $ = id => document.getElementById(id);
+  const desktop      = $('desktop');
+  const thumbnail    = $('thumbnail');
+  const imageWindow  = $('image-window');
+  const canvasArea   = $('canvas-area');
+  const eraseCanvas  = $('erase-canvas');
+  const emojiLayer   = $('emoji-layer');
+  const backBtn      = $('back-btn');
+  const fwdBtn       = $('fwd-btn');
+  const closeBtn     = $('close-btn');
+  const ectx         = eraseCanvas.getContext('2d');
+  const mainBlocks   = [$('block-red'), $('block-blue'), $('block-pink')];
+  const floatLayer   = $('floating-layer');
+
+  // ============ Erase canvas sizing ============
+  function fitEraseCanvas() {
+    const r = canvasArea.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    eraseCanvas.width  = Math.floor(r.width  * dpr);
+    eraseCanvas.height = Math.floor(r.height * dpr);
+    eraseCanvas.style.width  = r.width  + 'px';
+    eraseCanvas.style.height = r.height + 'px';
+    ectx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  // ============ Desktop → Open ============
+  function openImage() {
+    if (state.phase !== 'DESKTOP') return;
+    desktop.style.display = 'none';
+    imageWindow.classList.add('open');
+    state.phase = 'OPEN';
+    fitEraseCanvas();
+    // 反讽：想"打开"，实际念诗
+    setTimeout(speakSentence, 400);
+  }
+  thumbnail.addEventListener('dblclick', openImage);
+  thumbnail.addEventListener('click', openImage);
+
+  // ============ Scroll → Distort ============
+  canvasArea.addEventListener('wheel', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    e.preventDefault();
+    if (e.deltaY < 0) {
+      state.distortLevel = Math.min(1, state.distortLevel + 0.07);
+    } else {
+      state.distortLevel = Math.max(0, state.distortLevel - 0.07);
+    }
+    applyDistort();
+  }, { passive: false });
+
+  function applyDistort() {
+    const d = state.distortLevel;
+    const blur = d * 16;
+    const sat  = 1 + d * 1.4;
+    const hue  = d * 90;
+    const f = `blur(${blur}px) saturate(${sat}) hue-rotate(${hue}deg)`;
+    mainBlocks.forEach(b => b.style.filter = f);
+    document.querySelectorAll('.overlay').forEach(b => b.style.filter = f);
+  }
+
+  // ============ Canvas rotation & mirror state ============
+  let stateRotation = 0;   // signed degrees
+  let stateMirrored = false;
+
+  // 把屏幕坐标转换为 canvas-area 的未变换本地坐标
+  // CSS 变换顺序（从右到左应用）：先 scaleX(-1)，再 rotate(θ)
+  // 逆变换：先 un-rotate(-θ)，再 un-mirror(-1)
+  function getCanvasLocalPos(clientX, clientY) {
+    const rect = canvasArea.getBoundingClientRect();
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    const dx = clientX - rect.left - cx;
+    const dy = clientY - rect.top - cy;
+    let lx = dx, ly = dy;
+    if (stateRotation !== 0) {
+      const a = -stateRotation * Math.PI / 180;
+      const c = Math.cos(a), s = Math.sin(a);
+      const tx = lx * c - ly * s;
+      const ty = lx * s + ly * c;
+      lx = tx; ly = ty;
+    }
+    if (stateMirrored) lx = -lx;
+    return { x: lx + cx, y: ly + cy };
+  }
+
+  function applyCanvasTransform() {
+    const t = `rotate(${stateRotation}deg)${stateMirrored ? ' scaleX(-1)' : ''}`;
+    canvasArea.style.transform = t;
+  }
+
+  function checkMirror() {
+    // |累计旋转| ≥ 45° 时翻转一次，并保留超出部分继续累加
+    while (Math.abs(stateRotation) >= 45) {
+      stateMirrored = !stateMirrored;
+      const sign = stateRotation > 0 ? 1 : -1;
+      stateRotation -= sign * 45;
+    }
+  }
+
+  function handleZoomIn() {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    const delta = 5 + Math.random() * 25;   // 5~30 度
+    stateRotation += delta;
+    checkMirror();
+    applyCanvasTransform();
+  }
+  function handleZoomOut() {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    const delta = 5 + Math.random() * 25;
+    stateRotation -= delta;
+    checkMirror();
+    applyCanvasTransform();
+  }
+
+  // ============ Blocks flee from mouse drag ============
+  // 鼠标（左/右键）拖拽时，三个色块朝鼠标运动反方向逃逸
+  // 鼠标速度越大逃得越快；松手后，色块慢慢飘回原位
+  const fleeOffset = mainBlocks.map(() => ({ x: 0, y: 0 }));
+  let isFleeDragging = false;
+  let fleeLastX = 0, fleeLastY = 0, fleeLastT = 0;
+  let mouseVX = 0, mouseVY = 0;     // 原始瞬时速度 (px/ms)
+  let smoothVX = 0, smoothVY = 0;   // 平滑后速度，用于驱动位移
+
+  function onFleeStart(x, y) {
+    isFleeDragging = true;
+    fleeLastX = x; fleeLastY = y;
+    fleeLastT = performance.now();
+    mouseVX = 0; mouseVY = 0;
+    smoothVX = 0; smoothVY = 0;
+    // 拖拽中：短过渡，保证反馈灵敏
+    mainBlocks.forEach(b => { b.style.transition = 'transform 0.08s linear'; });
+  }
+
+  function onFleeMove(x, y) {
+    if (!isFleeDragging) return;
+    const now = performance.now();
+    const dt = Math.max(1, now - fleeLastT);
+    mouseVX = (x - fleeLastX) / dt;
+    mouseVY = (y - fleeLastY) / dt;
+    // 限幅，避免极端值让色块飞出屏幕
+    const maxV = 4;
+    if (Math.abs(mouseVX) > maxV) mouseVX = Math.sign(mouseVX) * maxV;
+    if (Math.abs(mouseVY) > maxV) mouseVY = Math.sign(mouseVY) * maxV;
+    fleeLastX = x; fleeLastY = y;
+    fleeLastT = now;
+  }
+
+  function onFleeEnd() {
+    if (!isFleeDragging) return;
+    isFleeDragging = false;
+    // 松手：长过渡 + 归零，让色块慢慢飘回
+    mainBlocks.forEach(b => {
+      b.style.transition = 'transform 0.9s cubic-bezier(0.18, 0.78, 0.2, 1)';
+      b.style.transform = 'translate(0px, 0px)';
+    });
+    for (const o of fleeOffset) { o.x = 0; o.y = 0; }
+    mouseVX = 0; mouseVY = 0;
+    smoothVX = 0; smoothVY = 0;
+  }
+
+  function fleeFrame() {
+    // 拖拽中：目标 = 当前瞬时速度；松手后：目标 = 0
+    const targetVX = isFleeDragging ? mouseVX : 0;
+    const targetVY = isFleeDragging ? mouseVY : 0;
+    // 平滑跟踪（慢启动，更像"反应不过来"）
+    smoothVX += (targetVX - smoothVX) * 0.22;
+    smoothVY += (targetVY - smoothVY) * 0.22;
+    // 松手后让瞬时速度也快速衰减
+    if (!isFleeDragging) {
+      mouseVX *= 0.82;
+      mouseVY *= 0.82;
+    }
+    if (isFleeDragging) {
+      // 反方向逃逸：位移与鼠标速度成正比
+      const gain = 8.0;
+      for (let i = 0; i < mainBlocks.length; i++) {
+        const o = fleeOffset[i];
+        o.x = -smoothVX * gain;
+        o.y = -smoothVY * gain;
+        mainBlocks[i].style.transform = `translate(${o.x}px, ${o.y}px)`;
+      }
+    }
+    requestAnimationFrame(fleeFrame);
+  }
+  requestAnimationFrame(fleeFrame);
+
+  // ============ Erase on drag ============
+  let lastErase  = { x: 0, y: 0 };
+  let pathPoints = [];
+
+  canvasArea.addEventListener('mousedown', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    if (e.target.closest('#titlebar')) return;
+    // 逃逸：左键 (0) 和右键 (2) 都触发
+    if (e.button === 0 || e.button === 2) {
+      onFleeStart(e.clientX, e.clientY);
+    }
+    // 擦除：仅左键（保持原有行为）
+    if (e.button === 0) {
+      state.isErasing = true;
+      const p = getCanvasLocalPos(e.clientX, e.clientY);
+      lastErase = { x: p.x, y: p.y };
+      eraseDot(p.x, p.y);
+      pathPoints = [{ x: p.x, y: p.y }];
+    }
+  });
+
+  canvasArea.addEventListener('mousemove', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    onFleeMove(e.clientX, e.clientY);
+    if (!state.isErasing) return;
+    const p = getCanvasLocalPos(e.clientX, e.clientY);
+    eraseStroke(lastErase.x, lastErase.y, p.x, p.y);
+    lastErase = { x: p.x, y: p.y };
+    pathPoints.push({ x: p.x, y: p.y });
+    if (pathPoints.length > 250) pathPoints.shift();
+  });
+
+  document.addEventListener('mouseup', () => {
+    onFleeEnd();
+    if (isFrozen) return;
+    if (!state.isErasing) return;
+    state.isErasing = false;
+    if (state.phase === 'OPEN') checkCircleGesture();
+    pathPoints = [];
+  });
+
+  // ============ 2% 概率闪现：1~5 个随机形状的图片实例 + 30Hz 低频鸣叫 + 2 秒冻结 ============
+  // 形状库与 addOverlay 对齐：rect / circle / triangle / ring / diamond / stripe
+  const FLASH_IMG_SRC = '肉块.png';
+  let isFrozen = false;
+  let flashTimer = null;
+  let flashAudioCtx = null;
+  let flashOsc = null;
+  let flashGain = null;
+
+  // 创建单个随机形状的闪现实例
+  function makeFlashShape() {
+    if (!canvasArea) return null;
+    const cw = canvasArea.clientWidth;
+    const ch = canvasArea.clientHeight;
+    const img = document.createElement('img');
+    img.className = 'flash-shape';
+    img.src = FLASH_IMG_SRC;
+    img.draggable = false;
+
+    // 尺寸基准：12% ~ 36% 画布宽度
+    const sizePct = 0.12 + Math.random() * 0.24;
+    const sizePx = cw * sizePct;
+    let w = sizePx, h = sizePx;
+
+    const r = Math.random();
+    if (r < 0.22) {
+      // ===== 矩形（默认）=====
+      w = sizePx * (0.9 + Math.random() * 0.6);
+      h = sizePx * (0.7 + Math.random() * 0.7);
+    } else if (r < 0.44) {
+      // ===== 圆形 =====
+      w = h = sizePx;
+      img.style.borderRadius = '50%';
+    } else if (r < 0.60) {
+      // ===== 三角形 =====
+      w = h = sizePx;
+      img.style.clipPath = 'polygon(50% 4%, 96% 94%, 4% 94%)';
+    } else if (r < 0.74) {
+      // ===== 圆环：用 mask-image 切出环形可见区 =====
+      w = h = sizePx;
+      img.style.webkitMaskImage = 'radial-gradient(circle, transparent 36%, black 40%, black 100%)';
+      img.style.maskImage       = 'radial-gradient(circle, transparent 36%, black 40%, black 100%)';
+    } else if (r < 0.86) {
+      // ===== 菱形 =====
+      w = h = sizePx;
+      img.style.clipPath = 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)';
+    } else {
+      // ===== 长条 =====
+      w = sizePx * 1.5;
+      h = sizePx * 0.10;
+    }
+
+    // 位置：允许越界一点点再被 canvas-area 的 overflow:hidden 裁掉
+    const maxX = Math.max(0, cw - w);
+    const maxY = Math.max(0, ch - h);
+    const x = Math.random() * (maxX + w * 0.3) - w * 0.15;
+    const y = Math.random() * (maxY + h * 0.3) - h * 0.15;
+    img.style.width  = w + 'px';
+    img.style.height = h + 'px';
+    img.style.left   = x + 'px';
+    img.style.top    = y + 'px';
+    img.style.zIndex = (50 + Math.floor(Math.random() * 10)).toString();
+    // 透明度 0.45~1.0，亮度 0.65~1.35（目标值先存到 dataset，rAF 阶段再赋上去以触发淡入）
+    const targetOpacity = (0.45 + Math.random() * 0.55).toFixed(2);
+    const brightness    = (0.65 + Math.random() * 0.70).toFixed(2);
+    img.style.opacity = '0';
+    img.dataset.targetOpacity = targetOpacity;
+    img.style.filter  = `contrast(1.3) saturate(1.25) brightness(${brightness})`;
+    img.style.transform = `scale(0.9) rotate(${(Math.random() * 360).toFixed(0)}deg)`;
+    return img;
+  }
+
+  function showFlashImage() {
+    if (!canvasArea) return;
+    // 先清掉上一轮残留
+    hideFlashImage();
+    // 随机数量 1~5
+    const count = 1 + Math.floor(Math.random() * 5);
+    const shapes = [];
+    for (let i = 0; i < count; i++) {
+      const el = makeFlashShape();
+      if (el) { canvasArea.appendChild(el); shapes.push(el); }
+    }
+    // 下一帧加 .show 触发淡入（避免被初始样式 transition 抢走）
+    requestAnimationFrame(() => {
+      shapes.forEach((el, i) => {
+        // 用 index 制造轻微 stagger，rAF 阶段才把目标透明度赋上去以触发淡入
+        setTimeout(() => {
+          el.style.opacity = el.dataset.targetOpacity || '1';
+        }, i * 35);
+      });
+    });
+  }
+  function hideFlashImage() {
+    document.querySelectorAll('.flash-shape').forEach(el => el.remove());
+  }
+
+  function playFlashBeep() {
+    // 30Hz 低频短鸣 + 二次谐波使听感更"实在"，2 秒内淡入淡出
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    try {
+      flashAudioCtx = new Ctx();
+      const ctx = flashAudioCtx;
+      // 首次创建后可能处于 suspended，挂起时显式恢复
+      if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+      flashOsc = ctx.createOscillator();
+      flashOsc.type = 'sine';
+      flashOsc.frequency.value = 30;
+      // 二次谐波 60Hz，让 30Hz 的"体感"更明显（人耳下限 20Hz）
+      const osc2 = ctx.createOscillator();
+      osc2.type = 'sine';
+      osc2.frequency.value = 60;
+      flashGain = ctx.createGain();
+      flashGain.gain.value = 0;
+      const sub = ctx.createGain();
+      sub.gain.value = 0.6;
+      const harm = ctx.createGain();
+      harm.gain.value = 0.15;
+      flashOsc.connect(sub).connect(flashGain);
+      osc2.connect(harm).connect(flashGain);
+      flashGain.connect(ctx.destination);
+      const now = ctx.currentTime;
+      flashGain.gain.linearRampToValueAtTime(0.35, now + 0.04);
+      flashGain.gain.setValueAtTime(0.35, now + 0.92);
+      flashGain.gain.linearRampToValueAtTime(0.0,  now + 1.00);
+      flashOsc.start(now); osc2.start(now);
+      flashOsc.stop(now + 1.0); osc2.stop(now + 1.0);
+    } catch (err) { /* 音频不可用时静默 */ }
+  }
+  function stopFlashBeep() {
+    try {
+      if (flashAudioCtx && flashAudioCtx.state !== 'closed') {
+        flashAudioCtx.close();
+      }
+    } catch (err) {}
+    flashAudioCtx = null; flashOsc = null; flashGain = null;
+  }
+
+  // 单/右/双击时调用：5% 概率冻结 1 秒并显示图 + 鸣叫
+  function tryFlash() {
+    if (state.phase !== 'OPEN') return false;
+    if (isFrozen) return false;          // 冻结期间不再叠加触发
+    if (Math.random() > 0.05) return false;
+    isFrozen = true;
+    showFlashImage();
+    playFlashBeep();
+    if (flashTimer) clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => {
+      hideFlashImage();
+      stopFlashBeep();
+      isFrozen = false;
+      flashTimer = null;
+    }, 1000);
+    return true;
+  }
+
+  function eraseDot(x, y) {
+    ectx.globalCompositeOperation = 'destination-out';
+    ectx.beginPath();
+    ectx.arc(x, y, 60, 0, Math.PI * 2);
+    ectx.fill();
+  }
+  function eraseStroke(x0, y0, x1, y1) {
+    ectx.globalCompositeOperation = 'destination-out';
+    ectx.lineWidth = 120;
+    ectx.lineCap = 'round';
+    ectx.beginPath();
+    ectx.moveTo(x0, y0);
+    ectx.lineTo(x1, y1);
+    ectx.stroke();
+  }
+
+  // ============ Circle gesture → emoji ============
+  function checkCircleGesture() {
+    if (pathPoints.length < 30) return;
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const p of pathPoints) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const w = maxX - minX, h = maxY - minY;
+    if (w < 40 || h < 40) return;
+
+    const start = pathPoints[0], end = pathPoints[pathPoints.length - 1];
+    const startEndDist = Math.hypot(end.x - start.x, end.y - start.y);
+    if (startEndDist > 60) return;
+
+    const ratio = Math.min(w, h) / Math.max(w, h);
+    if (ratio < 0.55) return;
+
+    let len = 0;
+    for (let i = 1; i < pathPoints.length; i++) {
+      len += Math.hypot(pathPoints[i].x - pathPoints[i-1].x, pathPoints[i].y - pathPoints[i-1].y);
+    }
+    const radius = (w + h) / 4;
+    const expected = 2 * Math.PI * radius;
+    if (len < expected * 0.5) return;
+
+    // It's a circle — show emoji at center
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    showEmoji(cx, cy);
+  }
+
+  const emojis = ['🙃','😶','🫥','🥴','😵‍💫','🤡','😵','🤨','😐','😑','🙄','🫠','🤔','😬'];
+  function showEmoji(x, y) {
+    const el = document.createElement('div');
+    el.className = 'float-emoji';
+    el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+    el.style.left = (x - 45) + 'px';
+    el.style.top  = (y - 45) + 'px';
+    emojiLayer.appendChild(el);
+    setTimeout(() => el.remove(), 1500);
+  }
+
+  // ============ Double-click in image → 伪深刻词库组合 + TTS 念出 ============
+  canvasArea.addEventListener('dblclick', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;
+    if (e.target.closest('#titlebar')) return;
+    // 双击时掷 2% 骰子：触发闪现则本次双击不念诗
+    if (tryFlash()) return;
+    speakSentence();
+  });
+
+  // 本地词库 —— 主题：界面如何用看似中立的设计，系统性地剥夺人的选择权
+  const wordBank = {
+    subjects: [
+      // 被剥夺的对象
+      '你','我','我们','用户','每个人','没有人','所有人',
+      '你的选择','你的退出','你的"不"','你的后退','你的关闭','你的 Esc',
+      '你的注意力','你的耐心','你的时间','你的认知','你的同意','你的迟疑',
+      // 实施剥夺的主体
+      '界面','按钮','弹窗','滑块','开关','下拉','菜单','蓝色链接',
+      '默认','预设','留白','阴影','灰阶','加载条','进度条','最末一行',
+      '设计师','产品经理','算法','系统','协议','动效','配色','字号',
+      '取消键','同意键','跳过','稍后','继续','确认','×',
+      '中立的颜色','简洁的措辞','克制的动效','隐含的引导'
+    ],
+    predicates: [
+      '看起来是默认','是用户自己的选择','是设计上的克制','是简洁',
+      '是系统提示','是体验优化','是为你好','是流畅的过渡',
+      '取消了你的选项','删掉了那个按钮','隐藏了那个"不"',
+      '预先勾好了同意','默认替你点了确认','让"取消"比"同意"小四号字',
+      '把退出放在最角落','把拒绝折进了二级菜单','把"稍后"做成唯一可点的字',
+      '让蓝色暗示"安全"','让灰色暗示"不可点"','让"是"站在阴影之外',
+      '拿走了你的后退','让进度条永远跑不到头','禁用了右键和 Esc',
+      '让同意与登录重合','让广告长得像内容','让"继续"长成唯一路径',
+      '改写了"不"的颜色','用留白替你做了决定','并称之为"贴心"',
+      '让窗口缓缓缩回又弹回','让关闭的反馈延迟半秒','让"打开"实际是别的东西',
+      '让你以为自己在选','让你以为页面是静止的','让你以为点过的那次算过了'
+    ],
+    connectors: [
+      '但','然而','其实','事实上','表面上','名义上',
+      '也就是说','或者说','反过来说','顺着说','更准确地说'
+    ],
+    phrases: [
+      '你以为自己在选的','以为页面是静止的','以为颜色是中立的',
+      '看起来最像按钮的','看起来最像文字的','看起来最像建议的',
+      '一直都在的','从未出现过的','你早就点过的','正在替你想的',
+      '设计得最克制的那一栏','被默认掉的那一栏','被折叠进"更多"的那一栏',
+      '你以为会弹回来的','你以为能关掉的','你以为点完还在的',
+      '你每次都划过去的那一行','你滑到底才看见的','你看不见的最后一层'
+    ],
+    places: [
+      '在按钮里','在弹窗里','在阴影里','在留白里','在角落里',
+      '在加载条上','在进度条里','在首屏与第二屏之间','在最后一行的下方',
+      '在"设置"的最深处','在"更多"的折叠里','在 footer 的尽头',
+      '在你看不见的层','在你滑不到的底','在你以为已经离开之后',
+      '在你以为的默认里','在你以为是中立的色阶里'
+    ],
+    actions: [
+      '默认','预选','隐藏','放大','缩小','变灰','置顶','置底',
+      '闪烁','滚动','滑动','长按','双击','悬停','抖动','弹起',
+      '取消','同意','跳过','稍后','继续','确认','注视','停留',
+      '划过','离开','忽略','折叠','展开','等待','迟疑','回到'
+    ],
+    enders: [
+      '','','','','吧','呢','对吧','是吗','不是吗',
+      '——这叫"体验优化"。',
+      '——你看到的恰好是你被允许看到的。',
+      '——从来都是这样。',
+      '——你只是没注意。',
+      '——这是为你好。'
+    ]
+  };
+  const r = arr => arr[Math.floor(Math.random() * arr.length)];
+
+  // 计数：每次双击 level++ 并 %5，level 越大附带的"自相矛盾"从句越多
+  let profLevel = 0;
+
+  function addContradictionClause() {
+    // 制造一个和前文相悖或自反的短句
+    const t = Math.random();
+    if (t < 0.22) {
+      // "...但 {S}{P}，所以它恰好相反"
+      const s = r(wordBank.subjects);
+      return `但${s}${r(wordBank.predicates)}，所以它恰好相反`;
+    } else if (t < 0.44) {
+      return `然而${r(wordBank.subjects)}不是${r(wordBank.subjects)}，${r(wordBank.subjects)}才是`;
+    } else if (t < 0.62) {
+      return `或者说，${r(wordBank.subjects)}在${r(wordBank.places)}里${r(wordBank.actions)}，但又不在`;
+    } else if (t < 0.80) {
+      return `${r(wordBank.connectors)}，${r(wordBank.phrases)}，${r(wordBank.subjects)}${r(wordBank.predicates)}`;
+    } else {
+      const p = r(wordBank.predicates);
+      const replaced = p.includes('是') ? p.replace('是', '成立') : p + '过';
+      return `悖论在于，${r(wordBank.subjects)}${p}，但${r(wordBank.subjects)}从未${replaced}`;
+    }
+  }
+
+  function generateProfound() {
+    profLevel = (profLevel + 1) % 5;   // 0..4 循环
+    // 基础句：{S}{P}
+    let sentence = r(wordBank.subjects) + r(wordBank.predicates);
+    // 根据 level 累加 0~4 个自相矛盾从句
+    for (let i = 0; i < profLevel; i++) {
+      sentence += '，' + addContradictionClause();
+    }
+    return sentence + r(wordBank.enders);
+  }
+
+  function speakSentence() {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(generateProfound());
+      u.lang = 'zh-CN';
+      u.rate = 0.85;
+      u.pitch = 1;
+      u.volume = 1;
+      speechSynthesis.speak(u);
+    } catch (err) { /* TTS unavailable */ }
+  }
+
+  // ============ Close → Shrink to top edge & bounce back ============
+  // 窗口不真正关闭：先 scaleY 缩到顶边成一条线，再带轻微 overshoot 弹回
+  let isClosing = false;
+  // 注意：close/back/fwd 的事件改用委托（见下面 imageWindow 委托），以便角色互换后重建的按钮仍能响应
+
+  function shrinkAndBounce() {
+    // 动画期间禁用窗口交互
+    imageWindow.style.pointerEvents = 'none';
+    imageWindow.style.transformOrigin = 'top center';
+
+    // 阶段 1：缓缓缩进上边缘 (~1.0s，ease-in)
+    imageWindow.style.transition = 'transform 1.0s cubic-bezier(0.5, 0, 0.85, 0)';
+    imageWindow.style.transform = 'scaleY(0.015)';
+
+    setTimeout(() => {
+      // 阶段 2：从边缘缓缓弹回，带轻微 overshoot (~1.2s)
+      imageWindow.style.transition = 'transform 1.2s cubic-bezier(0.25, 1.3, 0.5, 1)';
+      imageWindow.style.transform = 'scaleY(1.06)';
+
+      setTimeout(() => {
+        // 阶段 3：平稳落定 (~0.35s)
+        imageWindow.style.transition = 'transform 0.35s ease-out';
+        imageWindow.style.transform = 'scaleY(1)';
+
+        setTimeout(() => {
+          imageWindow.style.transition = '';
+          imageWindow.style.transform = '';
+          imageWindow.style.transformOrigin = '';
+          imageWindow.style.pointerEvents = '';
+          isClosing = false;
+        }, 350);
+      }, 1200);
+    }, 1000);
+  }
+
+  // ============ Back → Add overlay (more, not less) ============
+  // 改用委托：floating-layer 包含已重建的按钮，titlebar 是原始位置
+  function handleBack() {
+    if (state.phase !== 'OPEN') return;
+    addOverlay();
+  }
+  function handleFwd() {
+    if (state.phase !== 'OPEN') return;
+    removeLastOverlay();
+  }
+  function handleClose() {
+    if (state.phase !== 'OPEN' || isClosing) return;
+    isClosing = true;
+    shrinkAndBounce();
+  }
+
+  function removeLastOverlay() {
+    const overlays = canvasArea.querySelectorAll('.overlay');
+    if (overlays.length === 0) return;
+    const last = overlays[overlays.length - 1];
+    last.classList.add('removing');
+    setTimeout(() => {
+      last.remove();
+      state.overlayCount = Math.max(0, state.overlayCount - 1);
+    }, 220);
+  }
+
+  // Browser back button
+  history.pushState({ p: 'open' }, '');
+  window.addEventListener('popstate', () => {
+    if (state.phase === 'OPEN') {
+      addOverlay();
+      history.pushState({ p: 'open' }, '');
+    }
+  });
+
+  const overlayColors = [
+    '#E63329','#F0A8B0','#2A5BB0','#8E44AD',
+    '#F39C12','#27AE60','#16A085','#D35400',
+    '#34495E','#C0392B','#7F8C8D','#E91E63'
+  ];
+  function addOverlay() {
+    if (state.overlayCount >= 14) return;
+    state.overlayCount++;
+    const c = overlayColors[Math.floor(Math.random() * overlayColors.length)];
+    const div = document.createElement('div');
+    div.className = 'block overlay';
+    div.style.left = (5 + Math.random() * 35) + '%';
+    div.style.top  = (5 + Math.random() * 30) + '%';
+    const size = Math.max(12, 44 - state.overlayCount * 2);
+    div.style.zIndex = 10 + state.overlayCount;
+    div.style.mixBlendMode = 'multiply';
+
+    const r = Math.random();
+    if (r < 0.22) {
+      // ===== 矩形 =====
+      div.style.background = c;
+      div.style.width  = size + '%';
+      div.style.height = size + '%';
+    } else if (r < 0.44) {
+      // ===== 圆形 =====
+      div.style.background = c;
+      div.style.width  = size + '%';
+      div.style.height = size + '%';
+      div.style.borderRadius = '50%';
+    } else if (r < 0.60) {
+      // ===== 三角形 =====
+      div.style.background = c;
+      div.style.width  = size + '%';
+      div.style.height = size + '%';
+      div.style.clipPath = 'polygon(50% 4%, 96% 94%, 4% 94%)';
+    } else if (r < 0.74) {
+      // ===== 圆环 =====
+      div.style.background = `radial-gradient(circle, transparent 38%, ${c} 40%)`;
+      div.style.width  = size + '%';
+      div.style.height = size + '%';
+    } else if (r < 0.86) {
+      // ===== 菱形 =====
+      div.style.background = c;
+      div.style.width  = size + '%';
+      div.style.height = size + '%';
+      div.style.clipPath = 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)';
+    } else {
+      // ===== 长条 =====
+      div.style.background = c;
+      div.style.width  = (size * 1.4) + '%';
+      div.style.height = (size * 0.08) + '%';
+    }
+
+    const rot = (state.overlayCount * 47) % 360;
+    div.style.transform = `rotate(${rot}deg)`;
+    div.style.setProperty('--rot', `rotate(${rot}deg)`);
+    canvasArea.appendChild(div);
+    applyDistort();
+  }
+
+  // ============ Titlebar shuffle: 后退/前进/关闭 三按钮位置与功能随机互换 ============
+  // 标题栏内 5 个按钮中，缩放按钮（+/−）保持位置不变；
+  // 1st/2nd/5th 三个槽位随机分配 back / fwd / close 的 id 与图标
+  const titlebarSlots = [
+    document.querySelector('#titlebar button:nth-child(1)'),
+    document.querySelector('#titlebar button:nth-child(2)'),
+    document.querySelector('#titlebar button:nth-child(5)')
+  ];
+  const titlebarRoles = [
+    { id: 'back-btn',  icon: '←', label: 'back' },
+    { id: 'fwd-btn',   icon: '→', label: 'forward' },
+    { id: 'close-btn', icon: '×', label: 'close' }
+  ];
+
+  function shuffleTitlebar() {
+    // 若已被 role-swap 移走，槽位为空则跳过
+    if (titlebarSlots.some(b => !b || !b.parentNode)) return;
+    // Fisher-Yates 洗牌
+    const arr = titlebarRoles.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    // 把 id / 图标 / aria-label 写入三个槽位
+    titlebarSlots.forEach((btn, i) => {
+      btn.id = arr[i].id;
+      btn.textContent = arr[i].icon;
+      btn.setAttribute('aria-label', arr[i].label);
+    });
+  }
+  // 页面加载时首次洗牌
+  shuffleTitlebar();
+
+  // ============ Event delegation for back/fwd/zoom/close (works after role-swap rebuild) ============
+  function dispatchBtnClick(e) {
+    if (isFrozen) return;
+    const id = e.target.id;
+    if (id === 'back-btn')     { handleBack();    }
+    else if (id === 'fwd-btn')      { handleFwd();     }
+    else if (id === 'zoom-in-btn')  { handleZoomIn();  }
+    else if (id === 'zoom-out-btn') { handleZoomOut(); }
+    else if (id === 'close-btn')    { handleClose();   }
+    else return;
+    // 点击后重新洗牌：后退/前进/关闭三按钮（不影响 +/- 缩放按钮）
+    if (titlebarSlots.includes(e.target)) {
+      shuffleTitlebar();
+    }
+  }
+  // 标题栏按钮被点击时也掷一次 2% 骰子
+  imageWindow.addEventListener('mousedown', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (e.target.closest('#titlebar') && (e.target.tagName === 'BUTTON')) {
+      if (tryFlash()) e.stopPropagation();
+    }
+  }, true);  // 捕获阶段，确保在 dispatch 之前判定
+  // titlebar 中原始的按钮
+  imageWindow.addEventListener('click', dispatchBtnClick);
+  // floating-layer 中重建的按钮（位置被打乱后）
+  floatLayer.addEventListener('click', dispatchBtnClick);
+
+  // ============ Role Swap: single click on canvas swaps all interactive element roles ============
+  // 规则：button → input，input → a，a → button
+  // 再单击：全部恢复（位置完全随机打乱）
+  let swapState = 'NORMAL';      // NORMAL | SWAPPED
+  let savedOriginals = [];       // [{tag, id, classes, text, attrs}]
+
+  const TAG_SWAP = { button: 'input', input: 'a', a: 'button' };
+
+  function snapshotElement(el) {
+    return {
+      tag: el.tagName.toLowerCase(),
+      id: el.id || '',
+      classes: el.className || '',
+      text: el.textContent || '',
+      attrs: Array.from(el.attributes).map(a => [a.name, a.value])
+    };
+  }
+  function recreateFromSnapshot(snap, parent) {
+    const el = document.createElement(snap.tag);
+    el.id = snap.id;
+    el.className = snap.classes;
+    for (const [n, v] of snap.attrs) {
+      if (n === 'id' || n === 'class') continue;
+      el.setAttribute(n, v);
+    }
+    el.textContent = snap.text;
+    parent.appendChild(el);
+    return el;
+  }
+  function makeSwappedElement(snap) {
+    // 单次变换：button→input, input→a, a→button
+    const newTag = TAG_SWAP[snap.tag];
+    const el = document.createElement(newTag);
+    el.id = snap.id;
+    el.className = snap.classes;
+    el.textContent = snap.text;
+    // 复制其他属性
+    for (const [n, v] of snap.attrs) {
+      if (n === 'id' || n === 'class' || n === 'type' || n === 'value' || n === 'href' || n === 'placeholder') continue;
+      el.setAttribute(n, v);
+    }
+    if (newTag === 'input') {
+      el.setAttribute('type', 'text');
+      // 用原按钮文本作为 placeholder
+      const label = snap.text || snap.attrs.find(([n]) => n === 'aria-label')?.[1] || '';
+      el.setAttribute('placeholder', label);
+      el.value = '';
+    } else if (newTag === 'a') {
+      el.setAttribute('href', '#');
+      // 链接的可见文本沿用原 value/text
+      const v = snap.attrs.find(([n]) => n === 'value')?.[1];
+      el.textContent = v || snap.text;
+    } else {
+      // button 的可见文本沿用原 value/text
+      const v = snap.attrs.find(([n]) => n === 'value')?.[1];
+      el.textContent = v || snap.text;
+    }
+    return el;
+  }
+
+  function swapRoles() {
+    if (swapState !== 'NORMAL') return;
+    // 从 titlebar 和 floating-layer 中收集所有 button/input/a
+    const pool = [
+      ...document.querySelectorAll('#titlebar button, #titlebar input, #titlebar a'),
+      ...document.querySelectorAll('#floating-layer button, #floating-layer input, #floating-layer a')
+    ];
+    if (pool.length === 0) return;
+    savedOriginals = pool.map(snapshotElement);
+    pool.forEach(el => {
+      const snap = snapshotElement(el);
+      const newEl = makeSwappedElement(snap);
+      el.parentNode.replaceChild(newEl, el);
+    });
+    swapState = 'SWAPPED';
+  }
+
+  function restoreRoles() {
+    if (swapState !== 'SWAPPED') return;
+    if (savedOriginals.length === 0) { swapState = 'NORMAL'; return; }
+    const pool = [
+      ...document.querySelectorAll('#titlebar button, #titlebar input, #titlebar a'),
+      ...document.querySelectorAll('#floating-layer button, #floating-layer input, #floating-layer a')
+    ];
+    // 重建：把当前 swapped 元素全部移出，按 savedOriginals 顺序在 floating-layer 内随机位置重建
+    pool.forEach(el => el.remove());
+    savedOriginals.forEach(snap => {
+      const el = recreateFromSnapshot(snap, floatLayer);
+      // 随机位置：覆盖整个视口（含标题栏外）
+      el.style.position = 'fixed';
+      el.style.left = (4 + Math.random() * 84) + 'vw';
+      el.style.top  = (4 + Math.random() * 88) + 'vh';
+      el.style.zIndex = '2000';
+      el.style.transform = `rotate(${(Math.random() * 30 - 15).toFixed(1)}deg)`;
+    });
+    swapState = 'NORMAL';
+  }
+
+  // 触发：在画布空白处（非交互元素、非标题栏、非缩略图、非浮动层）单击
+  document.addEventListener('click', (e) => {
+    if (state.phase !== 'OPEN') return;
+    if (isClosing) return;
+    if (isFrozen) return;                                    // 冻结期间点击无效
+    if (e.target.closest('button, input, a')) return;     // 不在交互元素上
+    if (e.target.closest('#titlebar')) return;            // 不在标题栏
+    if (e.target.closest('#thumbnail')) return;           // 不在缩略图
+    if (e.target.closest('#floating-layer')) return;      // 不在浮动层（重建的按钮处）
+    // 此时是画布空白处的单击：先掷 2% 骰子，触发则本次不切换角色
+    if (tryFlash()) return;
+    if (swapState === 'NORMAL') swapRoles();
+    else restoreRoles();
+  });
+
+  // ============ Right-click → TikTok-style gift burst from bottom-right ============
+  const giftEmojis = [
+    '🌹','💖','🎁','💎','🚀','🏆','👑','🦄','🎉','💐',
+    '🌟','🍰','💝','🎀','🌺','🌷','🌸','🍓','🥂','🎊','✨'
+  ];
+  const giftLayer = $('gift-layer');
+  const MAX_GIFTS = 120;
+
+  function spawnGift() {
+    if (giftLayer.children.length > MAX_GIFTS) return;
+    const gift = document.createElement('div');
+    gift.className = 'gift';
+    gift.textContent = giftEmojis[Math.floor(Math.random() * giftEmojis.length)];
+
+    // 起始位置：右下角
+    const size = 30 + Math.random() * 32;            // 30-62px
+    const startX = 20 + Math.random() * 110;          // 离右边 20-130px
+    const startY = 20 + Math.random() * 70;           // 离底部 20-90px
+    gift.style.fontSize = size + 'px';
+    gift.style.right = startX + 'px';
+    gift.style.bottom = startY + 'px';
+
+    giftLayer.appendChild(gift);
+
+    // 飞行参数：从右下往左上飘，伴随旋转
+    const driftX = -(90 + Math.random() * 260);       // 向左
+    const driftY = -(window.innerHeight * 0.55 + Math.random() * window.innerHeight * 0.35);
+    const rotation = (Math.random() - 0.5) * 720;     // ±360°
+    const duration = 2200 + Math.random() * 1600;
+
+    // 用 Web Animations API：起始 pop → 中段稳态 → 终点淡出
+    gift.animate([
+      { transform: 'translate(0, 0) scale(0.2) rotate(0deg)',            opacity: 0 },
+      { transform: `translate(${driftX * 0.18}px, ${driftY * 0.18}px) scale(1.25) rotate(${rotation * 0.25}deg)`, opacity: 1, offset: 0.18 },
+      { transform: `translate(${driftX * 0.55}px, ${driftY * 0.55}px) scale(1) rotate(${rotation * 0.6}deg)`, opacity: 1, offset: 0.65 },
+      { transform: `translate(${driftX}px, ${driftY}px) scale(0.45) rotate(${rotation}deg)`, opacity: 0 }
+    ], {
+      duration: duration,
+      easing: 'cubic-bezier(0.18, 0.7, 0.3, 1)',
+      fill: 'forwards'
+    });
+
+    setTimeout(() => gift.remove(), duration + 100);
+  }
+
+  function spawnGiftBurst() {
+    const count = 7 + Math.floor(Math.random() * 6);   // 7-12 个
+    for (let i = 0; i < count; i++) {
+      setTimeout(spawnGift, i * (55 + Math.random() * 95));
+    }
+  }
+
+  // ============ Sticker storm（30% 概率，右键触发） ============
+  // 7 张贴图快速、随机位置涌入屏幕
+  const STICKER_PATHS = [
+    'emoji/09e876efec11bf580fd180971314b98.jpg',
+    'emoji/35c9a5472c8f54036125de6e6ad8736.jpg',
+    'emoji/595b896cdf43ec5ed4d056851177397.jpg',
+    'emoji/c554ac8b87016fa710ae3d89217dea3.jpg',
+    'emoji/ebe1e8d13da528510c971f64ba99381.jpg',
+    'emoji/ed1b626f234b88545916bcc03441d13.jpg',
+    'emoji/sensitive.jpg'                              // Sensitive Content 警告图
+  ];
+  const MAX_STICKERS = 180;
+
+  function spawnSticker() {
+    if (giftLayer.children.length > MAX_STICKERS) return;
+    const img = document.createElement('img');
+    img.className = 'sticker';
+    img.src = STICKER_PATHS[Math.floor(Math.random() * STICKER_PATHS.length)];
+    img.draggable = false;
+
+    // 起始位置：右下角
+    const size = 50 + Math.random() * 100;              // 50-150px
+    const startX = 20 + Math.random() * 140;             // 离右边 20-160px
+    const startY = 20 + Math.random() * 100;             // 离底部 20-120px
+    img.style.width  = size + 'px';
+    img.style.height = size + 'px';
+    img.style.right  = startX + 'px';
+    img.style.bottom = startY + 'px';
+    img.style.zIndex = (3000 + Math.floor(Math.random() * 50)).toString();
+    giftLayer.appendChild(img);
+
+    // 飞行参数：与 emoji 同范围（从右下往左上飘，伴随旋转）
+    const driftX = -(90 + Math.random() * 260);          // 向左 90-350px
+    const driftY = -(window.innerHeight * 0.55 + Math.random() * window.innerHeight * 0.35);
+    const rotation = (Math.random() - 0.5) * 720;        // ±360°
+    const peak = 0.9 + Math.random() * 0.4;
+    const duration = 2200 + Math.random() * 1600;        // 2.2-3.8s
+
+    img.animate([
+      { transform: 'scale(0.2) rotate(0deg)',                                                                opacity: 0 },
+      { transform: `scale(${peak}) translate(${driftX * 0.18}px, ${driftY * 0.18}px) rotate(${rotation * 0.25}deg)`, opacity: 1, offset: 0.18 },
+      { transform: `scale(${peak * 0.9}) translate(${driftX * 0.55}px, ${driftY * 0.55}px) rotate(${rotation * 0.6}deg)`, opacity: 1, offset: 0.65 },
+      { transform: `scale(0.45) translate(${driftX}px, ${driftY}px) rotate(${rotation}deg)`,                   opacity: 0 }
+    ], {
+      duration: duration,
+      easing: 'cubic-bezier(0.18, 0.7, 0.3, 1)',
+      fill: 'forwards'
+    });
+
+    setTimeout(() => img.remove(), duration + 50);
+  }
+
+  function spawnStickerBurst() {
+    // 50~100 张贴图，间隔 20~45ms，1.5~3s 内涌完
+    const count = 50 + Math.floor(Math.random() * 51);
+    for (let i = 0; i < count; i++) {
+      setTimeout(spawnSticker, i * (20 + Math.random() * 25));
+    }
+  }
+
+  // 屏蔽浏览器右键菜单 + 触发礼物
+  document.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    if (state.phase !== 'OPEN') return;
+    if (isFrozen) return;                            // 冻结期间右键无效
+    if (tryFlash()) return;                          // 5% 概率优先触发闪现
+    // 5% 贴图暴雨 / 95% 普通礼物
+    if (Math.random() < 0.05) spawnStickerBurst();
+    else spawnGiftBurst();
+  });
+
+  // ============ Resize ============
+  window.addEventListener('resize', () => {
+    if (state.phase === 'OPEN') fitEraseCanvas();
+  });
+})();
+</script>
+</body>
+</html>
